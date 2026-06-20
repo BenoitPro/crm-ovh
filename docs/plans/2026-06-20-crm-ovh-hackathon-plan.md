@@ -183,8 +183,8 @@ git commit -m "feat: enable pgvector and create contract_embeddings table"
 **Step 1: Write setup-schema.ts**
 
 The script reads `TWENTY_API_URL` and `TWENTY_API_KEY` from `.env.local` and calls:
-- `POST /metadata/objects` for `contract`, `stakeholderLink`, `productLineItem`, `provisioningStatus`
-- `POST /metadata/objects/person/fields` for the 6 RGPD fields
+- `POST /rest/metadata/objects` for `contract`, `stakeholderLink`, `productLineItem`, `provisioningStatus`
+- `POST /rest/metadata/fields` for the 6 RGPD fields (with `objectMetadataId` pointing to the Person object)
 
 Use payloads exactly as defined in the build brief.
 
@@ -198,7 +198,7 @@ Expected: logs each created object/field.
 **Step 3: Verify**
 
 ```bash
-curl -s -H "Authorization: Bearer $TWENTY_API_KEY" http://localhost:3003/metadata/objects | jq '.[] | .namePlural'
+curl -s -H "Authorization: Bearer $TWENTY_API_KEY" http://localhost:3003/rest/metadata/objects | jq '.[] | .namePlural'
 ```
 Expected: `contracts`, `stakeholderLinks`, `productLineItems`, `provisioningStatuses` plus native objects.
 
