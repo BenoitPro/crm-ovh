@@ -1,5 +1,7 @@
 import { useParams } from 'react-router-dom';
 
+import { CoreObjectNameSingular } from 'twenty-shared/types';
+
 import { SidePanelToggleButton } from '@/side-panel/components/SidePanelToggleButton';
 import { RecordShowCommandMenu } from '@/command-menu-item/components/RecordShowCommandMenu';
 import { CommandMenuComponentInstanceContext } from '@/command-menu/states/contexts/CommandMenuComponentInstanceContext';
@@ -12,6 +14,7 @@ import { PageLayoutRecordPageRenderer } from '@/object-record/record-show/compon
 import { RecordShowPageSSESubscribeEffect } from '@/object-record/record-show/components/RecordShowPageSSESubscribeEffect';
 import { useRecordShowPage } from '@/object-record/record-show/hooks/useRecordShowPage';
 import { computeRecordShowComponentInstanceId } from '@/object-record/record-show/utils/computeRecordShowComponentInstanceId';
+import { PowerMap } from '@/crm-ovh/PowerMap';
 import { PageCardLayout } from '@/ui/layout/page/components/PageCardLayout';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { RecordShowPageHeader } from '~/pages/object-record/RecordShowPageHeader';
@@ -72,6 +75,9 @@ export const RecordShowPage = () => {
                 }}
                 isInSidePanel={false}
               />
+              {objectNameSingular === CoreObjectNameSingular.Company && (
+                <PowerMap companyId={objectRecordId} />
+              )}
               <RecordShowPageSSESubscribeEffect
                 objectNameSingular={objectNameSingular}
                 recordId={objectRecordId}
