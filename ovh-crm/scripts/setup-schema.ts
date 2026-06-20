@@ -114,7 +114,7 @@ const parseEnvFile = (filePath: string): Record<string, string> => {
   return env;
 };
 
-const envPath = path.resolve(process.cwd(), 'ovh-crm/.env.local');
+const envPath = path.resolve(__dirname, '../.env.local');
 const env = parseEnvFile(envPath);
 
 const TWENTY_API_URL = env.TWENTY_API_URL || 'http://localhost:3003';
@@ -535,6 +535,7 @@ const setupCustomObjects = async (
 
   for (const object of objects) {
     const createdObject = await ensureObject(object, existingObjects);
+    objectIdByName.set(object.nameSingular, createdObject.id);
     createdObjects.push(createdObject);
 
     for (const field of object.fields) {
