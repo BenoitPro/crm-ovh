@@ -1,32 +1,8 @@
-import * as fs from 'fs';
-import * as path from 'path';
 import { Client } from 'pg';
-import { generatePipelineSnapshots, PipelineSnapshotRow } from '../seed/pipeline-snapshots.ts';
+import { generatePipelineSnapshots } from '../seed/pipeline-snapshots.ts';
+import { loadEnv } from './lib/env.ts';
 
-const envPath = path.resolve(__dirname, '../.env.local');
-
-const parseEnvFile = (filePath: string): Record<string, string> => {
-  const content = fs.readFileSync(filePath, 'utf-8');
-  const env: Record<string, string> = {};
-
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) {
-      continue;
-    }
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex === -1) {
-      continue;
-    }
-    const key = trimmed.slice(0, separatorIndex).trim();
-    const value = trimmed.slice(separatorIndex + 1).trim();
-    env[key] = value;
-  }
-
-  return env;
-};
-
-const env = parseEnvFile(envPath);
+const env = loadEnv(__dirname);
 const DATABASE_URL = env.DATABASE_URL;
 
 if (!DATABASE_URL) {
@@ -49,7 +25,7 @@ const main = async () => {
   await client.connect();
 
   try {
-    console.log(`Connected to Postgres.`);
+    console.log('Connected to Postgres.');
 
     await client.query(CREATE_TABLE_SQL);
     console.log('Ensured pipeline_snapshots table exists.');
@@ -58,6 +34,8 @@ const main = async () => {
     console.log(`Generated ${rows.length} snapshot rows.`);
 
     const opportunityIds = Array.from(new Set(rows.map((row) => row.opportunity_id)));
+
+    await client.query('BEGIN');
 
     await client.query('DELETE FROM pipeline_snapshots WHERE opportunity_id = ANY($1::text[])', [
       opportunityIds,
@@ -79,12 +57,17 @@ const main = async () => {
       ]);
     }
 
+    await client.query('COMMIT');
+
     const countResult = await client.query<{ count: string }>(
       'SELECT COUNT(*) as count FROM pipeline_snapshots WHERE opportunity_id = ANY($1::text[])',
       [opportunityIds],
     );
 
     console.log(`Inserted ${rows.length} rows; table now has ${countResult.rows[0].count} matching rows.`);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     await client.end();
   }

@@ -1,31 +1,8 @@
-import * as fs from 'fs';
-import * as path from 'path';
 import { OVH_CATALOG } from '../seed/ovh-catalog.ts';
+import { loadEnv } from './lib/env.ts';
+import { graphqlRequest } from './lib/api.ts';
 
-const envPath = path.resolve(__dirname, '../.env.local');
-
-const parseEnvFile = (filePath: string): Record<string, string> => {
-  const content = fs.readFileSync(filePath, 'utf-8');
-  const env: Record<string, string> = {};
-
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) {
-      continue;
-    }
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex === -1) {
-      continue;
-    }
-    const key = trimmed.slice(0, separatorIndex).trim();
-    const value = trimmed.slice(separatorIndex + 1).trim();
-    env[key] = value;
-  }
-
-  return env;
-};
-
-const env = parseEnvFile(envPath);
+const env = loadEnv(__dirname);
 const TWENTY_API_URL = env.TWENTY_API_URL || 'http://localhost:3003';
 const TWENTY_API_KEY = env.TWENTY_API_KEY;
 
@@ -40,66 +17,49 @@ const UNIVERSE_TO_ENUM: Record<string, string> = {
   web_cloud_telecom: 'WEB_CLOUD_TELECOM',
 };
 
-const graphqlRequest = async <T>(query: string, variables?: Record<string, unknown>): Promise<T> => {
-  const response = await fetch(`${TWENTY_API_URL}/graphql`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${TWENTY_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ query, variables }),
-  });
-
-  const responseBody = (await response.json()) as { data?: T; errors?: unknown[] };
-
-  if (responseBody.errors) {
-    throw new Error(`GraphQL error: ${JSON.stringify(responseBody.errors)}`);
-  }
-
-  if (!responseBody.data) {
-    throw new Error('GraphQL response contained no data.');
-  }
-
-  return responseBody.data;
-};
-
-const findFirstOpportunity = async (): Promise<{ id: string; name: string }> => {
+const findSeededOpportunities = async (): Promise<{ id: string; name: string; sourceId: string }[]> => {
   const data = await graphqlRequest<{
-    opportunities: { edges: { node: { id: string; name: string | null } }[] };
+    opportunities: { edges: { node: { id: string; name: string | null; sourceId: string | null } }[] };
   }>(
+    TWENTY_API_URL,
+    TWENTY_API_KEY,
     `
-    query FindFirstOpportunity {
-      opportunities(first: 1) {
-        edges { node { id name } }
+    query FindSeededOpportunities {
+      opportunities(filter: { sourceId: { is: NOT_NULL } }) {
+        edges { node { id name sourceId } }
       }
     }
   `,
   );
 
-  const opportunity = data.opportunities.edges[0]?.node;
-
-  if (!opportunity) {
-    throw new Error('No opportunity found. Run seed-dynamics.ts first.');
-  }
-
-  return { id: opportunity.id, name: opportunity.name ?? '(unnamed)' };
+  return data.opportunities.edges
+    .map((edge) => edge.node)
+    .filter((node): node is { id: string; name: string; sourceId: string } =>
+      Boolean(node.sourceId),
+    );
 };
 
-const countProductLineItems = async (opportunityId: string): Promise<number> => {
+const findExistingSkusForOpportunity = async (opportunityId: string): Promise<Set<string>> => {
   const data = await graphqlRequest<{
-    productLineItems: { totalCount: number };
+    productLineItems: { edges: { node: { sku: string | null } }[] };
   }>(
+    TWENTY_API_URL,
+    TWENTY_API_KEY,
     `
-    query CountProductLineItems($opportunityId: ID!) {
+    query FindExistingSkus($opportunityId: ID!) {
       productLineItems(filter: { opportunityId: { eq: $opportunityId } }) {
-        totalCount
+        edges { node { sku } }
       }
     }
   `,
     { opportunityId },
   );
 
-  return data.productLineItems.totalCount;
+  return new Set(
+    data.productLineItems.edges
+      .map((edge) => edge.node.sku)
+      .filter((sku): sku is string => Boolean(sku)),
+  );
 };
 
 const createProductLineItem = async (
@@ -123,6 +83,8 @@ const createProductLineItem = async (
   };
 
   const result = await graphqlRequest<{ createProductLineItem: { id: string } }>(
+    TWENTY_API_URL,
+    TWENTY_API_KEY,
     `
     mutation CreateProductLineItem($data: ProductLineItemCreateInput!) {
       createProductLineItem(data: $data) { id }
@@ -137,27 +99,39 @@ const createProductLineItem = async (
 const main = async () => {
   console.log(`Using Twenty API at ${TWENTY_API_URL}`);
 
-  const opportunity = await findFirstOpportunity();
-  console.log(`Attaching catalog to opportunity "${opportunity.name}" (${opportunity.id})`);
+  const opportunities = await findSeededOpportunities();
 
-  const existingCount = await countProductLineItems(opportunity.id);
+  if (opportunities.length === 0) {
+    throw new Error('No seeded opportunities found. Run seed-dynamics.ts first.');
+  }
 
-  if (existingCount > 0) {
+  console.log(`Attaching catalog to ${opportunities.length} seeded opportunity(ies).`);
+
+  let totalCreated = 0;
+
+  for (const opportunity of opportunities) {
+    const existingSkus = await findExistingSkusForOpportunity(opportunity.id);
+    const missingItems = OVH_CATALOG.filter((item) => !existingSkus.has(item.sku));
+
+    if (missingItems.length === 0) {
+      console.log(
+        `Skipping "${opportunity.name}" — all ${OVH_CATALOG.length} catalog items already linked.`,
+      );
+      continue;
+    }
+
     console.log(
-      `Skipping: ${existingCount} product line item(s) already linked to this opportunity.`,
+      `Attaching ${missingItems.length} item(s) to "${opportunity.name}" (${opportunity.id}).`,
     );
-    return;
+
+    for (const item of missingItems) {
+      const id = await createProductLineItem(opportunity.id, item);
+      console.log(`  Created product line item ${id} (${item.sku}).`);
+      totalCreated += 1;
+    }
   }
 
-  let created = 0;
-
-  for (const item of OVH_CATALOG) {
-    const id = await createProductLineItem(opportunity.id, item);
-    console.log(`Created product line item ${id} (${item.sku}).`);
-    created += 1;
-  }
-
-  console.log(`\nSeed catalog complete: ${created} product line items created.`);
+  console.log(`\nSeed catalog complete: ${totalCreated} product line item(s) created.`);
 };
 
 main().catch((error) => {

@@ -232,9 +232,9 @@ git commit -m "feat: create custom CRM objects and RGPD fields"
 
 Each row has `accountid`, `name`, `industry`, `opportunityid`, `estimatedvalue`, `source_id`.
 
-`seed-dynamics.ts` reads the CSV and creates Company + Opportunity records via Core API, storing the Dynamics GUID in `sourceId` or a custom `sourceId` text field if needed.
+`seed-dynamics.ts` reads the CSV and creates Company + Opportunity records via Core API, storing the Dynamics account GUID in a custom `sourceId` text field on Company and the Dynamics opportunity GUID in a custom `sourceId` text field on Opportunity. Both scripts are idempotent by `sourceId`.
 
-`seed-catalog.ts` upserts ProductLineItem records linked to opportunities.
+`seed-catalog.ts` attaches one ProductLineItem per catalog entry to every seeded opportunity (identified by a non-null `sourceId`), so each demo account gets the same product basket.
 
 `seed-pipeline-snapshots.ts` inserts rows into a new `pipeline_snapshots` table (create it first in `init-pgvector.sql` or via raw SQL) for the last 90 days.
 

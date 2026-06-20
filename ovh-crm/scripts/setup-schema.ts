@@ -38,8 +38,8 @@
 // Person.legalBasis (RGPD):
 //   LEGITIMATE_INTEREST -> Intérêt légitime, CONSENT -> Consentement
 
-import * as fs from 'fs';
-import * as path from 'path';
+import { loadEnv } from './lib/env.ts';
+import { restRequest } from './lib/api.ts';
 
 type FieldOptionInput = {
   value: string;
@@ -93,29 +93,7 @@ type CreatedObject = {
   fieldNames: Set<string>;
 };
 
-const parseEnvFile = (filePath: string): Record<string, string> => {
-  const content = fs.readFileSync(filePath, 'utf-8');
-  const env: Record<string, string> = {};
-
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) {
-      continue;
-    }
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex === -1) {
-      continue;
-    }
-    const key = trimmed.slice(0, separatorIndex).trim();
-    const value = trimmed.slice(separatorIndex + 1).trim();
-    env[key] = value;
-  }
-
-  return env;
-};
-
-const envPath = path.resolve(__dirname, '../.env.local');
-const env = parseEnvFile(envPath);
+const env = loadEnv(__dirname);
 
 const TWENTY_API_URL = env.TWENTY_API_URL || 'http://localhost:3003';
 const TWENTY_API_KEY = env.TWENTY_API_KEY;
@@ -371,38 +349,17 @@ const rgpdFields: FieldDefinition[] = [
   { name: 'art14InformedAt', type: 'DATE', label: 'Art.14 informé le' },
 ];
 
-const callApi = async <T>(
-  endpoint: string,
-  options: RequestInit = {},
-): Promise<T> => {
-  const url = `${TWENTY_API_URL}${endpoint}`;
-  const response = await fetch(url, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${TWENTY_API_KEY}`,
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-  });
-
-  const responseBody = (await response.json()) as Record<string, unknown>;
-
-  if (!response.ok) {
-    throw new Error(
-      `HTTP ${response.status} on ${endpoint}: ${JSON.stringify(responseBody)}`,
-    );
-  }
-
-  return responseBody as T;
-};
-
 const listObjects = async (): Promise<ApiEntity[]> => {
-  const response = await callApi<{ data: ApiEntity[] }>('/rest/metadata/objects');
+  const response = await restRequest<{ data: ApiEntity[] }>(
+    TWENTY_API_URL,
+    TWENTY_API_KEY,
+    '/rest/metadata/objects',
+  );
   return response.data;
 };
 
 const getObject = async (id: string): Promise<{ id: string; fields: ApiEntity[] }> =>
-  callApi(`/rest/metadata/objects/${id}`);
+  restRequest(TWENTY_API_URL, TWENTY_API_KEY, `/rest/metadata/objects/${id}`);
 
 const createObject = async (object: ObjectDefinition): Promise<ApiEntity> => {
   const payload = {
@@ -414,7 +371,7 @@ const createObject = async (object: ObjectDefinition): Promise<ApiEntity> => {
     isCustom: true,
   };
 
-  const result = await callApi<ApiEntity>('/rest/metadata/objects', {
+  const result = await restRequest<ApiEntity>(TWENTY_API_URL, TWENTY_API_KEY, '/rest/metadata/objects', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -427,7 +384,7 @@ const createField = async (
   field: FieldDefinition,
   objectMetadataId: string,
 ): Promise<ApiEntity> => {
-  const result = await callApi<ApiEntity>('/rest/metadata/fields', {
+  const result = await restRequest<ApiEntity>(TWENTY_API_URL, TWENTY_API_KEY, '/rest/metadata/fields', {
     method: 'POST',
     body: JSON.stringify({ ...field, objectMetadataId }),
   });
@@ -441,7 +398,7 @@ const createRelation = async (
   sourceObjectId: string,
   targetObjectId: string,
 ): Promise<ApiEntity> => {
-  const result = await callApi<ApiEntity>('/rest/metadata/fields', {
+  const result = await restRequest<ApiEntity>(TWENTY_API_URL, TWENTY_API_KEY, '/rest/metadata/fields', {
     method: 'POST',
     body: JSON.stringify({
       objectMetadataId: sourceObjectId,

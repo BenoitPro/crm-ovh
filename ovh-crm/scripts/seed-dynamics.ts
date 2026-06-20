@@ -1,30 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { loadEnv } from './lib/env.ts';
+import { graphqlRequest, restRequest } from './lib/api.ts';
 
-const envPath = path.resolve(__dirname, '../.env.local');
-
-const parseEnvFile = (filePath: string): Record<string, string> => {
-  const content = fs.readFileSync(filePath, 'utf-8');
-  const env: Record<string, string> = {};
-
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) {
-      continue;
-    }
-    const separatorIndex = trimmed.indexOf('=');
-    if (separatorIndex === -1) {
-      continue;
-    }
-    const key = trimmed.slice(0, separatorIndex).trim();
-    const value = trimmed.slice(separatorIndex + 1).trim();
-    env[key] = value;
-  }
-
-  return env;
-};
-
-const env = parseEnvFile(envPath);
+const env = loadEnv(__dirname);
 const TWENTY_API_URL = env.TWENTY_API_URL || 'http://localhost:3003';
 const TWENTY_API_KEY = env.TWENTY_API_KEY;
 
@@ -53,79 +32,48 @@ type DynamicsRow = {
   source_id: string;
 };
 
-const callApi = async <T>(endpoint: string, options: RequestInit = {}): Promise<T> => {
-  const url = `${TWENTY_API_URL}${endpoint}`;
-  const response = await fetch(url, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${TWENTY_API_KEY}`,
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-  });
+const getObjectMetadata = async (
+  nameSingular: string,
+): Promise<{ id: string; fields: ApiEntity[] }> => {
+  const objects = await restRequest<{ data: ApiEntity[] }>(
+    TWENTY_API_URL,
+    TWENTY_API_KEY,
+    '/rest/metadata/objects',
+  );
+  const object = objects.data.find((item) => item.nameSingular === nameSingular);
 
-  const responseBody = (await response.json()) as Record<string, unknown>;
-
-  if (!response.ok) {
-    throw new Error(
-      `HTTP ${response.status} on ${endpoint}: ${JSON.stringify(responseBody)}`,
-    );
+  if (!object) {
+    throw new Error(`Object "${nameSingular}" not found in metadata.`);
   }
 
-  return responseBody as T;
+  return restRequest<{ id: string; fields: ApiEntity[] }>(
+    TWENTY_API_URL,
+    TWENTY_API_KEY,
+    `/rest/metadata/objects/${object.id}`,
+  );
 };
 
-const graphqlRequest = async <T>(query: string, variables?: Record<string, unknown>): Promise<T> => {
-  const response = await fetch(`${TWENTY_API_URL}/graphql`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${TWENTY_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ query, variables }),
-  });
-
-  const responseBody = (await response.json()) as { data?: T; errors?: unknown[] };
-
-  if (responseBody.errors) {
-    throw new Error(`GraphQL error: ${JSON.stringify(responseBody.errors)}`);
-  }
-
-  if (!responseBody.data) {
-    throw new Error('GraphQL response contained no data.');
-  }
-
-  return responseBody.data;
-};
-
-const getCompanyObject = async (): Promise<{ id: string; fields: ApiEntity[] }> => {
-  const objects = await callApi<{ data: ApiEntity[] }>('/rest/metadata/objects');
-  const company = objects.data.find((object) => object.nameSingular === 'company');
-
-  if (!company) {
-    throw new Error('Company object not found in metadata.');
-  }
-
-  return callApi<{ id: string; fields: ApiEntity[] }>(`/rest/metadata/objects/${company.id}`);
-};
-
-const ensureSourceIdField = async (companyObjectId: string, existingFields: ApiEntity[]) => {
+const ensureSourceIdField = async (
+  objectMetadataId: string,
+  existingFields: ApiEntity[],
+  objectName: string,
+) => {
   if (existingFields.some((field) => field.name === 'sourceId')) {
-    console.log('Company.sourceId field already exists.');
+    console.log(`${objectName}.sourceId field already exists.`);
     return;
   }
 
-  await callApi<ApiEntity>('/rest/metadata/fields', {
+  await restRequest<ApiEntity>(TWENTY_API_URL, TWENTY_API_KEY, '/rest/metadata/fields', {
     method: 'POST',
     body: JSON.stringify({
-      objectMetadataId: companyObjectId,
+      objectMetadataId,
       type: 'TEXT',
       name: 'sourceId',
       label: 'Dynamics Source ID',
     }),
   });
 
-  console.log('Created Company.sourceId field.');
+  console.log(`Created ${objectName}.sourceId field.`);
 };
 
 const parseCsv = (filePath: string): DynamicsRow[] => {
@@ -144,23 +92,6 @@ const parseCsv = (filePath: string): DynamicsRow[] => {
 
     return row as unknown as DynamicsRow;
   });
-};
-
-const findCompanyBySourceId = async (sourceId: string): Promise<string | null> => {
-  const data = await graphqlRequest<{
-    companies: { edges: { node: { id: string; sourceId: string | null } }[] };
-  }>(
-    `
-    query FindCompanyBySourceId($sourceId: String!) {
-      companies(filter: { sourceId: { eq: $sourceId } }) {
-        edges { node { id sourceId } }
-      }
-    }
-  `,
-    { sourceId },
-  );
-
-  return data.companies.edges[0]?.node.id ?? null;
 };
 
 const toCurrencyMicros = (value: string): number | null => {
@@ -183,6 +114,34 @@ const mapStage = (statecode: string): string => {
   }
 };
 
+const findCompanyBySourceId = async (sourceId: string): Promise<string | null> => {
+  const data = await graphqlRequest<{
+    companies: { edges: { node: { id: string; sourceId: string | null } }[] };
+  }>(TWENTY_API_URL, TWENTY_API_KEY, `
+    query FindCompanyBySourceId($sourceId: String!) {
+      companies(filter: { sourceId: { eq: $sourceId } }) {
+        edges { node { id sourceId } }
+      }
+    }
+  `, { sourceId });
+
+  return data.companies.edges[0]?.node.id ?? null;
+};
+
+const findOpportunityBySourceId = async (sourceId: string): Promise<string | null> => {
+  const data = await graphqlRequest<{
+    opportunities: { edges: { node: { id: string; sourceId: string | null } }[] };
+  }>(TWENTY_API_URL, TWENTY_API_KEY, `
+    query FindOpportunityBySourceId($sourceId: String!) {
+      opportunities(filter: { sourceId: { eq: $sourceId } }) {
+        edges { node { id sourceId } }
+      }
+    }
+  `, { sourceId });
+
+  return data.opportunities.edges[0]?.node.id ?? null;
+};
+
 const createCompany = async (row: DynamicsRow): Promise<string> => {
   const annualRevenueMicros = toCurrencyMicros(row.revenue);
   const data: Record<string, unknown> = {
@@ -198,6 +157,8 @@ const createCompany = async (row: DynamicsRow): Promise<string> => {
   }
 
   const result = await graphqlRequest<{ createCompany: { id: string; sourceId: string | null } }>(
+    TWENTY_API_URL,
+    TWENTY_API_KEY,
     `
     mutation CreateCompany($data: CompanyCreateInput!) {
       createCompany(data: $data) { id sourceId }
@@ -215,6 +176,7 @@ const createOpportunity = async (row: DynamicsRow, companyId: string): Promise<s
     name: `${row.name} - ${row.opportunityid.slice(-12)}`,
     companyId,
     stage: mapStage(row.statecode),
+    sourceId: row.opportunityid,
   };
 
   if (amountMicros !== null) {
@@ -224,10 +186,12 @@ const createOpportunity = async (row: DynamicsRow, companyId: string): Promise<s
     };
   }
 
-  const result = await graphqlRequest<{ createOpportunity: { id: string; companyId: string | null } }>(
+  const result = await graphqlRequest<{ createOpportunity: { id: string; sourceId: string | null } }>(
+    TWENTY_API_URL,
+    TWENTY_API_KEY,
     `
     mutation CreateOpportunity($data: OpportunityCreateInput!) {
-      createOpportunity(data: $data) { id companyId }
+      createOpportunity(data: $data) { id sourceId }
     }
   `,
     { data },
@@ -239,36 +203,51 @@ const createOpportunity = async (row: DynamicsRow, companyId: string): Promise<s
 const main = async () => {
   console.log(`Using Twenty API at ${TWENTY_API_URL}`);
 
-  const companyObject = await getCompanyObject();
-  await ensureSourceIdField(companyObject.id, companyObject.fields);
+  const companyObject = await getObjectMetadata('company');
+  await ensureSourceIdField(companyObject.id, companyObject.fields, 'Company');
+
+  const opportunityObject = await getObjectMetadata('opportunity');
+  await ensureSourceIdField(opportunityObject.id, opportunityObject.fields, 'Opportunity');
 
   const csvPath = path.resolve(__dirname, '../seed/dynamics-export.csv');
   const rows = parseCsv(csvPath);
 
   console.log(`Found ${rows.length} account rows in ${csvPath}`);
 
-  let created = 0;
+  let companiesCreated = 0;
+  let opportunitiesCreated = 0;
   let skipped = 0;
 
   for (const row of rows) {
-    const existingCompanyId = await findCompanyBySourceId(row.source_id);
+    let companyId = await findCompanyBySourceId(row.source_id);
+    let opportunityId = await findOpportunityBySourceId(row.opportunityid);
 
-    if (existingCompanyId) {
-      console.log(`Skipping ${row.name} (source_id ${row.source_id}) — already exists.`);
+    if (companyId && opportunityId) {
+      console.log(`Skipping ${row.name} — company and opportunity already exist.`);
       skipped += 1;
       continue;
     }
 
-    const companyId = await createCompany(row);
-    const opportunityId = await createOpportunity(row, companyId);
+    if (!companyId) {
+      companyId = await createCompany(row);
+      console.log(`Created company ${companyId} for ${row.name}.`);
+      companiesCreated += 1;
+    } else {
+      console.log(`Reusing existing company ${companyId} for ${row.name}.`);
+    }
 
-    console.log(
-      `Created company ${companyId} and opportunity ${opportunityId} for ${row.name}.`,
-    );
-    created += 1;
+    if (!opportunityId) {
+      opportunityId = await createOpportunity(row, companyId);
+      console.log(`Created opportunity ${opportunityId} for ${row.name}.`);
+      opportunitiesCreated += 1;
+    } else {
+      console.log(`Reusing existing opportunity ${opportunityId} for ${row.name}.`);
+    }
   }
 
-  console.log(`\nSeed complete: ${created} created, ${skipped} skipped.`);
+  console.log(
+    `\nSeed complete: ${companiesCreated} companies created, ${opportunitiesCreated} opportunities created, ${skipped} skipped.`,
+  );
 };
 
 main().catch((error) => {
