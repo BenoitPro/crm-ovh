@@ -101,7 +101,7 @@ Run:
 ```bash
 docker compose -f docker-compose.yml up -d
 ```
-Expected: `docker ps` shows `twenty-postgres-1`, `twenty-server-1`, `twenty-front-1` (or similar names depending on project name).
+Expected: `docker ps` shows `twenty-db-1`, `twenty-redis-1`, `twenty-server-1`, `twenty-worker-1`.
 
 **Step 4: Verify Twenty is accessible**
 
@@ -110,11 +110,11 @@ Run:
 curl -s http://localhost:3003/healthz | head
 ```
 Expected: HTTP 200 or health response.
-Open `http://localhost:3001` in browser and complete first-time setup.
+Open `http://localhost:3003` in browser and complete first-time setup.
 
 **Step 5: Create an API key**
 
-In Twenty UI: Settings → API keys → create key. Save it for `.env.local`.
+In Twenty UI: Settings → Developers → API keys → create key. Save it for `.env.local`.
 
 **Step 6: Commit**
 
