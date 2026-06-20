@@ -16,18 +16,26 @@ const RENEWAL_KEYWORD =
     ? process.argv[keywordIndex + 1]
     : 'renouvellement';
 
-const toDateString = (date: Date): string => date.toISOString().split('T')[0]!;
+const startOfDayUTC = (date: Date): Date =>
+  new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+
+const toDateString = (date: Date): string => {
+  const year = String(date.getUTCFullYear());
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 const addDays = (date: Date, days: number): Date => {
   const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result;
+  result.setUTCDate(result.getUTCDate() + days);
+  return startOfDayUTC(result);
 };
 
 const formatDueAt = (date: Date): string => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
+  const year = String(date.getUTCFullYear());
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
   return `${year}-${month}-${day}T00:00:00.000Z`;
 };
 
@@ -53,34 +61,71 @@ type TaskTarget = {
   task?: Task;
 };
 
+type PageInfo = {
+  hasNextPage: boolean;
+  endCursor: string | null;
+};
+
+const PAGE_SIZE = 100;
+
+const fetchAllPages = async <T>(
+  endpoint: string,
+  dataKey: string,
+  baseParams: URLSearchParams,
+): Promise<T[]> => {
+  const results: T[] = [];
+  let startingAfter: string | undefined;
+
+  while (true) {
+    const params = new URLSearchParams(baseParams);
+    params.set('limit', String(PAGE_SIZE));
+    if (startingAfter) {
+      params.set('starting_after', startingAfter);
+    }
+
+    const response = await restRequest<{
+      data: Record<string, T[]>;
+      pageInfo: PageInfo;
+    }>(TWENTY_API_URL, TWENTY_API_KEY, `${endpoint}?${params.toString()}`);
+
+    const pageData = response.data[dataKey] ?? [];
+    results.push(...pageData);
+
+    if (!response.pageInfo.hasNextPage || !response.pageInfo.endCursor) {
+      break;
+    }
+
+    startingAfter = response.pageInfo.endCursor;
+  }
+
+  return results;
+};
+
 const findContractsExpiringWithin90Days = async (): Promise<Contract[]> => {
-  const today = new Date();
+  const today = startOfDayUTC(new Date());
   const windowEnd = addDays(today, 90);
+  const params = new URLSearchParams();
+  params.append('filter', `endDate[gte]:${toDateString(today)}`);
+  params.append('filter', `endDate[lte]:${toDateString(windowEnd)}`);
 
-  const response = await restRequest<{
-    data: { contracts: Contract[] };
-  }>(
-    TWENTY_API_URL,
-    TWENTY_API_KEY,
-    `/rest/contracts?filter=endDate[gte]:${toDateString(today)}&filter=endDate[lte]:${toDateString(windowEnd)}`,
-  );
-
-  return response.data.contracts;
+  return fetchAllPages<Contract>('/rest/contracts', 'contracts', params);
 };
 
 const findExistingRenewalTasks = async (
   opportunityId: string,
   keyword: string,
 ): Promise<Task[]> => {
-  const response = await restRequest<{
-    data: { taskTargets: TaskTarget[] };
-  }>(
-    TWENTY_API_URL,
-    TWENTY_API_KEY,
-    `/rest/taskTargets?depth=1&filter=targetOpportunityId[eq]:${opportunityId}`,
+  const params = new URLSearchParams();
+  params.set('depth', '1');
+  params.set('filter', `targetOpportunityId[eq]:${opportunityId}`);
+
+  const taskTargets = await fetchAllPages<TaskTarget>(
+    '/rest/taskTargets',
+    'taskTargets',
+    params,
   );
 
-  return response.data.taskTargets
+  return taskTargets
     .filter(
       (taskTarget): taskTarget is TaskTarget & { task: Task } =>
         Boolean(taskTarget.task) && taskTarget.targetOpportunityId === opportunityId,
@@ -140,6 +185,7 @@ const main = async () => {
   console.log(`Renewal keyword: ${RENEWAL_KEYWORD}`);
 
   const contracts = await findContractsExpiringWithin90Days();
+  const today = startOfDayUTC(new Date());
   console.log(`Found ${contracts.length} contract(s) expiring within 90 days.`);
 
   let createdCount = 0;
@@ -173,8 +219,11 @@ const main = async () => {
       continue;
     }
 
-    const endDate = new Date(contract.endDate);
-    const dueAt = addDays(endDate, -90);
+    const endDate = startOfDayUTC(new Date(contract.endDate));
+    let dueAt = addDays(endDate, -90);
+    if (dueAt < today) {
+      dueAt = today;
+    }
 
     if (isDryRun) {
       console.log(

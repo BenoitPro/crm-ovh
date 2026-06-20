@@ -1,0 +1,20 @@
+{
+  "name": "ovh-crm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OVH CRM automation scripts and helpers for Twenty",
+  "scripts": {
+    "mock-server": "ts-node scripts/ovh-mock-server.ts",
+    "renewal-checker": "ts-node scripts/renewal-checker.ts",
+    "renewal-checker:dry-run": "ts-node scripts/renewal-checker.ts --dry-run"
+  },
+  "dependencies": {
+    "express": "^4.22.1"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^24.3.1",
+    "ts-node": "^10.9.1",
+    "typescript": "^5.9.3"
+  }
+}

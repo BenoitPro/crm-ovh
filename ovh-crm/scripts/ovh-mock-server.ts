@@ -1,4 +1,5 @@
-import express, { Request, Response } from 'express';
+import express from 'express';
+import type { Request, Response } from 'express';
 import { loadEnv } from './lib/env.ts';
 
 const env = loadEnv(__dirname);
