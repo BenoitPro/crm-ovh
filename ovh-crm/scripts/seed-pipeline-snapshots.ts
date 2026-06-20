@@ -24,6 +24,8 @@ const main = async () => {
   const client = new Client({ connectionString: DATABASE_URL });
   await client.connect();
 
+  let transactionActive = false;
+
   try {
     console.log('Connected to Postgres.');
 
@@ -36,6 +38,7 @@ const main = async () => {
     const opportunityIds = Array.from(new Set(rows.map((row) => row.opportunity_id)));
 
     await client.query('BEGIN');
+    transactionActive = true;
 
     await client.query('DELETE FROM pipeline_snapshots WHERE opportunity_id = ANY($1::text[])', [
       opportunityIds,
@@ -58,6 +61,7 @@ const main = async () => {
     }
 
     await client.query('COMMIT');
+    transactionActive = false;
 
     const countResult = await client.query<{ count: string }>(
       'SELECT COUNT(*) as count FROM pipeline_snapshots WHERE opportunity_id = ANY($1::text[])',
@@ -66,7 +70,9 @@ const main = async () => {
 
     console.log(`Inserted ${rows.length} rows; table now has ${countResult.rows[0].count} matching rows.`);
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (transactionActive) {
+      await client.query('ROLLBACK');
+    }
     throw error;
   } finally {
     await client.end();
