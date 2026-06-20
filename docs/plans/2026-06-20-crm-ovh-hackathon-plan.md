@@ -316,10 +316,10 @@ yarn add reactflow dagre
 **Step 2: Build component**
 
 - Query `stakeholderLinks` via GraphQL for the current company.
-- Build nodes/edges from `person`, `role`, `accessLevel`, `reportsTo`.
+- Build nodes/edges from `person`, `meddicRole`, `accessLevel`, `reportsTo`.
 - Color nodes by `accessLevel` (green/yellow/red).
 - Use dagre for automatic layout.
-- Allow drag-and-drop to update role (optional for demo, nice-to-have).
+- Allow drag-and-drop to update meddicRole (optional for demo, nice-to-have).
 
 **Step 3: Mount component**
 

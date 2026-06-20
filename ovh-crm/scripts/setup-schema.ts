@@ -2,6 +2,10 @@
 // Creates the OVH CRM custom objects and the RGPD fields on Person via Twenty's
 // Metadata REST API.
 //
+// Important: POST /rest/metadata/objects ignores `fields` and `relations`. This
+// script therefore creates objects first, then creates each field and relation
+// separately via POST /rest/metadata/fields.
+//
 // Payload adaptation note:
 // The task brief used lowercase / kebab values for SELECT options and the field
 // type `text`. Twenty's Metadata API validates:
@@ -13,7 +17,7 @@
 //
 // Contract.status:
 //   DRAFT -> Brouillon, ACTIVE -> Actif, EXPIRED -> Expiré, RENEWED -> Renouvelé
-// StakeholderLink.role:
+// StakeholderLink.meddicRole:
 //   ECONOMIC_BUYER -> Economic Buyer, CHAMPION -> Champion,
 //   DECISION_MAKER -> Decision Maker, INFLUENCER -> Influencer,
 //   TECHNICAL_EVALUATOR -> Technical Evaluator, COACH -> Coach, BLOCKER -> Blocker
@@ -56,8 +60,11 @@ type FieldDefinition = {
 
 type RelationDefinition = {
   name: string;
+  label: string;
   targetObjectNameSingular: string;
-  relationType: string;
+  relationType: 'MANY_TO_ONE' | 'ONE_TO_MANY';
+  targetFieldLabel: string;
+  targetFieldIcon: string;
 };
 
 type ObjectDefinition = {
@@ -76,6 +83,14 @@ type ApiEntity = {
   nameSingular?: string;
   namePlural?: string;
   objectMetadataId?: string;
+  type?: string;
+  label?: string;
+};
+
+type CreatedObject = {
+  definition: ObjectDefinition;
+  id: string;
+  fieldNames: Set<string>;
 };
 
 const parseEnvFile = (filePath: string): Record<string, string> => {
@@ -149,13 +164,19 @@ const objects: ObjectDefinition[] = [
     relations: [
       {
         name: 'company',
+        label: 'Société',
         targetObjectNameSingular: 'company',
         relationType: 'MANY_TO_ONE',
+        targetFieldLabel: 'Contrats',
+        targetFieldIcon: 'IconFileText',
       },
       {
         name: 'opportunity',
+        label: 'Opportunité',
         targetObjectNameSingular: 'opportunity',
         relationType: 'MANY_TO_ONE',
+        targetFieldLabel: 'Contrats',
+        targetFieldIcon: 'IconFileText',
       },
     ],
   },
@@ -167,7 +188,7 @@ const objects: ObjectDefinition[] = [
     icon: 'IconUsersGroup',
     fields: [
       {
-        name: 'role',
+        name: 'meddicRole',
         type: 'SELECT',
         label: 'Rôle MEDDIC',
         options: buildOptions([
@@ -204,18 +225,27 @@ const objects: ObjectDefinition[] = [
     relations: [
       {
         name: 'person',
+        label: 'Personne',
         targetObjectNameSingular: 'person',
         relationType: 'MANY_TO_ONE',
+        targetFieldLabel: 'Liens stakeholders',
+        targetFieldIcon: 'IconUsersGroup',
       },
       {
         name: 'company',
+        label: 'Société',
         targetObjectNameSingular: 'company',
         relationType: 'MANY_TO_ONE',
+        targetFieldLabel: 'Liens stakeholders',
+        targetFieldIcon: 'IconUsersGroup',
       },
       {
         name: 'reportsTo',
+        label: 'Reports à',
         targetObjectNameSingular: 'person',
         relationType: 'MANY_TO_ONE',
+        targetFieldLabel: 'Liens stakeholders (reports to)',
+        targetFieldIcon: 'IconUsersGroup',
       },
     ],
   },
@@ -254,8 +284,11 @@ const objects: ObjectDefinition[] = [
     relations: [
       {
         name: 'opportunity',
+        label: 'Opportunité',
         targetObjectNameSingular: 'opportunity',
         relationType: 'MANY_TO_ONE',
+        targetFieldLabel: 'Lignes produit',
+        targetFieldIcon: 'IconPackage',
       },
     ],
   },
@@ -297,8 +330,11 @@ const objects: ObjectDefinition[] = [
     relations: [
       {
         name: 'opportunity',
+        label: 'Opportunité',
         targetObjectNameSingular: 'opportunity',
         relationType: 'MANY_TO_ONE',
+        targetFieldLabel: 'Statuts provisioning',
+        targetFieldIcon: 'IconServer',
       },
     ],
   },
@@ -365,81 +401,259 @@ const listObjects = async (): Promise<ApiEntity[]> => {
   return response.data;
 };
 
-const createObject = async (object: ObjectDefinition) => {
+const getObject = async (id: string): Promise<{ id: string; fields: ApiEntity[] }> =>
+  callApi(`/rest/metadata/objects/${id}`);
+
+const createObject = async (object: ObjectDefinition): Promise<ApiEntity> => {
+  const payload = {
+    nameSingular: object.nameSingular,
+    namePlural: object.namePlural,
+    labelSingular: object.labelSingular,
+    labelPlural: object.labelPlural,
+    icon: object.icon,
+    isCustom: true,
+  };
+
   const result = await callApi<ApiEntity>('/rest/metadata/objects', {
     method: 'POST',
-    body: JSON.stringify(object),
+    body: JSON.stringify(payload),
   });
+
   console.log(`Created object "${object.nameSingular}" → ${result.id}`);
+  return result;
 };
 
-const findPersonObject = async (
-  existingObjects: ApiEntity[],
-): Promise<{ id: string; fieldNames: Set<string> }> => {
-  const personSummary = existingObjects.find(
-    (object) => object.nameSingular === 'person',
-  );
-
-  if (!personSummary) {
-    throw new Error('Native Person object not found in metadata.');
-  }
-
-  const person = await callApi<{ id: string; fields: ApiEntity[] }>(
-    `/rest/metadata/objects/${personSummary.id}`,
-  );
-  const fieldNames = new Set(
-    person.fields.map((field) => field.name).filter((name): name is string =>
-      Boolean(name),
-    ),
-  );
-
-  return { id: person.id, fieldNames };
-};
-
-const createField = async (field: FieldDefinition, objectMetadataId: string) => {
+const createField = async (
+  field: FieldDefinition,
+  objectMetadataId: string,
+): Promise<ApiEntity> => {
   const result = await callApi<ApiEntity>('/rest/metadata/fields', {
     method: 'POST',
     body: JSON.stringify({ ...field, objectMetadataId }),
   });
-  console.log(`Created field "${field.name}" → ${result.id}`);
+
+  console.log(`Created field "${field.name}" on ${objectMetadataId} → ${result.id}`);
+  return result;
+};
+
+const createRelation = async (
+  relation: RelationDefinition,
+  sourceObjectId: string,
+  targetObjectId: string,
+): Promise<ApiEntity> => {
+  const result = await callApi<ApiEntity>('/rest/metadata/fields', {
+    method: 'POST',
+    body: JSON.stringify({
+      objectMetadataId: sourceObjectId,
+      type: 'RELATION',
+      name: relation.name,
+      label: relation.label,
+      relationCreationPayload: {
+        type: relation.relationType,
+        targetObjectMetadataId: targetObjectId,
+        targetFieldLabel: relation.targetFieldLabel,
+        targetFieldIcon: relation.targetFieldIcon,
+      },
+    }),
+  });
+
+  console.log(`Created relation "${relation.name}" on ${sourceObjectId} → ${result.id}`);
+  return result;
+};
+
+const ensureObject = async (
+  object: ObjectDefinition,
+  existingObjects: ApiEntity[],
+): Promise<CreatedObject> => {
+  const existing = existingObjects.find(
+    (item) => item.nameSingular === object.nameSingular,
+  );
+
+  if (existing) {
+    console.log(`Object "${object.nameSingular}" already exists, reusing.`);
+    const details = await getObject(existing.id);
+    return {
+      definition: object,
+      id: existing.id,
+      fieldNames: new Set(
+        details.fields.map((field) => field.name).filter((name): name is string =>
+          Boolean(name),
+        ),
+      ),
+    };
+  }
+
+  const created = await createObject(object);
+  return {
+    definition: object,
+    id: created.id,
+    fieldNames: new Set(),
+  };
+};
+
+const ensureField = async (
+  field: FieldDefinition,
+  objectMetadataId: string,
+  existingFieldNames: Set<string>,
+) => {
+  if (existingFieldNames.has(field.name)) {
+    console.log(`Field "${field.name}" already exists, skipping.`);
+    return;
+  }
+
+  const created = await createField(field, objectMetadataId);
+  existingFieldNames.add(field.name);
+  return created;
+};
+
+const ensureRelation = async (
+  relation: RelationDefinition,
+  sourceObjectId: string,
+  targetObjectId: string,
+  existingFieldNames: Set<string>,
+) => {
+  if (existingFieldNames.has(relation.name)) {
+    console.log(`Relation "${relation.name}" already exists, skipping.`);
+    return;
+  }
+
+  const created = await createRelation(relation, sourceObjectId, targetObjectId);
+  existingFieldNames.add(relation.name);
+  return created;
+};
+
+const setupCustomObjects = async (
+  existingObjects: ApiEntity[],
+): Promise<CreatedObject[]> => {
+  const objectIdByName = new Map(
+    existingObjects
+      .filter((object) => object.nameSingular)
+      .map((object) => [object.nameSingular, object.id]),
+  );
+
+  const createdObjects: CreatedObject[] = [];
+
+  for (const object of objects) {
+    const createdObject = await ensureObject(object, existingObjects);
+    createdObjects.push(createdObject);
+
+    for (const field of object.fields) {
+      await ensureField(field, createdObject.id, createdObject.fieldNames);
+    }
+
+    for (const relation of object.relations) {
+      const targetObjectId = objectIdByName.get(relation.targetObjectNameSingular);
+
+      if (!targetObjectId) {
+        throw new Error(
+          `Target object "${relation.targetObjectNameSingular}" not found for relation "${relation.name}".`,
+        );
+      }
+
+      await ensureRelation(
+        relation,
+        createdObject.id,
+        targetObjectId,
+        createdObject.fieldNames,
+      );
+    }
+  }
+
+  return createdObjects;
+};
+
+const setupRgpdFields = async (existingObjects: ApiEntity[]) => {
+  const person = existingObjects.find((object) => object.nameSingular === 'person');
+
+  if (!person) {
+    throw new Error('Native Person object not found in metadata.');
+  }
+
+  const personDetails = await getObject(person.id);
+  const existingFieldNames = new Set(
+    personDetails.fields.map((field) => field.name).filter((name): name is string =>
+      Boolean(name),
+    ),
+  );
+
+  console.log(`Found Person object → ${person.id}`);
+
+  for (const field of rgpdFields) {
+    await ensureField(field, person.id, existingFieldNames);
+  }
+};
+
+const verifySetup = async (createdObjects: CreatedObject[]) => {
+  console.log('\n--- Verification ---');
+  let allOk = true;
+
+  for (const createdObject of createdObjects) {
+    const details = await getObject(createdObject.id);
+    const actualFieldNames = new Set(
+      details.fields.map((field) => field.name).filter((name): name is string =>
+        Boolean(name),
+      ),
+    );
+
+    const expectedFieldNames = new Set([
+      ...createdObject.definition.fields.map((field) => field.name),
+      ...createdObject.definition.relations.map((relation) => relation.name),
+    ]);
+
+    const missing = [...expectedFieldNames].filter(
+      (name) => !actualFieldNames.has(name),
+    );
+
+    if (missing.length > 0) {
+      console.error(
+        `Verification failed for "${createdObject.definition.nameSingular}": missing ${missing.join(', ')}`,
+      );
+      allOk = false;
+    } else {
+      console.log(
+        `Verified "${createdObject.definition.nameSingular}" has ${expectedFieldNames.size} expected fields/relations.`,
+      );
+    }
+  }
+
+  const person = (await listObjects()).find((object) => object.nameSingular === 'person');
+  if (!person) {
+    throw new Error('Person object not found during verification.');
+  }
+
+  const personDetails = await getObject(person.id);
+  const personFieldNames = new Set(
+    personDetails.fields.map((field) => field.name).filter((name): name is string =>
+      Boolean(name),
+    ),
+  );
+  const missingRgpd = rgpdFields
+    .map((field) => field.name)
+    .filter((name) => !personFieldNames.has(name));
+
+  if (missingRgpd.length > 0) {
+    console.error(
+      `Verification failed for Person: missing ${missingRgpd.join(', ')}`,
+    );
+    allOk = false;
+  } else {
+    console.log(`Verified "person" has ${rgpdFields.length} expected RGPD fields.`);
+  }
+
+  if (!allOk) {
+    throw new Error('Verification failed.');
+  }
+
+  console.log('Verification passed.');
 };
 
 const main = async () => {
   console.log(`Using Twenty API at ${TWENTY_API_URL}`);
 
   const existingObjects = await listObjects();
-  const existingObjectNames = new Set(
-    existingObjects.map((object) => object.nameSingular).filter(Boolean),
-  );
-
-  for (const object of objects) {
-    if (existingObjectNames.has(object.nameSingular)) {
-      console.log(`Object "${object.nameSingular}" already exists, skipping.`);
-      continue;
-    }
-
-    try {
-      await createObject(object);
-    } catch (error) {
-      console.error(`Failed to create object "${object.nameSingular}":`, error);
-    }
-  }
-
-  const person = await findPersonObject(existingObjects);
-  console.log(`Found Person object → ${person.id}`);
-
-  for (const field of rgpdFields) {
-    if (person.fieldNames.has(field.name)) {
-      console.log(`Field "${field.name}" already exists on Person, skipping.`);
-      continue;
-    }
-
-    try {
-      await createField(field, person.id);
-    } catch (error) {
-      console.error(`Failed to create field "${field.name}":`, error);
-    }
-  }
+  const createdObjects = await setupCustomObjects(existingObjects);
+  await setupRgpdFields(existingObjects);
+  await verifySetup(createdObjects);
 
   console.log('Schema setup complete.');
 };
