@@ -27,7 +27,7 @@ LLM_EMBEDDING_MODEL=text-embedding-nomic-embed-text-v1.5
 
 # --- Twenty ---
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/default
-TWENTY_API_URL=http://localhost:3000
+TWENTY_API_URL=http://localhost:3003
 TWENTY_API_KEY=...                                   # create in Twenty Settings > API keys
 
 # --- Mock OVH API ---
@@ -107,7 +107,7 @@ Expected: `docker ps` shows `twenty-postgres-1`, `twenty-server-1`, `twenty-fron
 
 Run:
 ```bash
-curl -s http://localhost:3000/healthz | head
+curl -s http://localhost:3003/healthz | head
 ```
 Expected: HTTP 200 or health response.
 Open `http://localhost:3001` in browser and complete first-time setup.
@@ -198,7 +198,7 @@ Expected: logs each created object/field.
 **Step 3: Verify**
 
 ```bash
-curl -s -H "Authorization: Bearer $TWENTY_API_KEY" http://localhost:3000/metadata/objects | jq '.[] | .namePlural'
+curl -s -H "Authorization: Bearer $TWENTY_API_KEY" http://localhost:3003/metadata/objects | jq '.[] | .namePlural'
 ```
 Expected: `contracts`, `stakeholderLinks`, `productLineItems`, `provisioningStatuses` plus native objects.
 
