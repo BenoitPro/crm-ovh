@@ -51789,11 +51789,11 @@ __metadata:
   linkType: hard
 
 "storybook-addon-pseudo-states@npm:^10.3.3":
-  version: 10.3.4
-  resolution: "storybook-addon-pseudo-states@npm:10.3.4"
+  version: 10.4.6
+  resolution: "storybook-addon-pseudo-states@npm:10.4.6"
   peerDependencies:
-    storybook: ^10.3.4
-  checksum: 10c0/dd0b1f446f1277ef0b9a4a6228fbcca41534325df4ddd05f602be9fe1bd7161e01397c6a0e8b32f6ab22e817d5fa917e7a38616828e3e3ed4f107bc5aff0f9b8
+    storybook: ^10.4.6
+  checksum: 10c0/e2be324beccd425473b20c7a7fe8e8d7e2455d583828e82563a5dc4ed4f062d1bef7e7b6df591c9e8e86606f4e2714bd936fa8ae32699d9579b89fd733e8ceae
   languageName: node
   linkType: hard
 
