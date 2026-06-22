@@ -8,6 +8,7 @@ node_modules/
 dist/
 build/
 !packages/twenty-sdk/src/front-component-renderer/build/
+!packages/twenty-sdk/src/cli/utilities/build/
 
 # Python
 __pycache__/
