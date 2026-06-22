@@ -7,6 +7,8 @@ ovh-crm/python/.venv/
 node_modules/
 dist/
 build/
+!packages/twenty-sdk/src/front-component-renderer/build/
+
 # Python
 __pycache__/
 *.pyc
