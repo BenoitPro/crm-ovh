@@ -16,6 +16,11 @@ __pycache__/
 .idea/
 # OS
 .DS_Store
+# iCloud duplicates (fichiers "nom 2.ext" créés automatiquement par iCloud Drive)
+* 2.ts
+* 2.json
+* 2.js
+* 2.md
 **/**/.env
 /.idea
 .claude/*
