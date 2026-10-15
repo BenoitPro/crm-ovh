@@ -409,9 +409,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@argos-ci/core@npm:6.1.0":
-  version: 6.1.0
-  resolution: "@argos-ci/core@npm:6.1.0"
+"@argos-ci/core@npm:6.1.1":
+  version: 6.1.1
+  resolution: "@argos-ci/core@npm:6.1.1"
   dependencies:
     "@argos-ci/api-client": "npm:0.22.0"
     "@argos-ci/util": "npm:4.0.0"
@@ -421,31 +421,31 @@ __metadata:
     mime-types: "npm:^3.0.2"
     sharp: "npm:^0.34.5"
     tmp: "npm:^0.2.5"
-  checksum: 10c0/47d688d1547d3672101c8f02e70736d1858db353852ab94389620e3c8f03a026d903357e2da97e0604a504ae7af229733879b006228d167ac904e8df0866f53a
+  checksum: 10c0/da579c02c8cdf641dde51170501d262c920883afcb83f2e77c2bb100518d62fdfa99ecfb5d5ac6ced0a31a86acd38a7f35b2fd33fff22a6f6d2bd7baf6e6c5ea
   languageName: node
   linkType: hard
 
-"@argos-ci/playwright@npm:7.0.5":
-  version: 7.0.5
-  resolution: "@argos-ci/playwright@npm:7.0.5"
+"@argos-ci/playwright@npm:7.0.6":
+  version: 7.0.6
+  resolution: "@argos-ci/playwright@npm:7.0.6"
   dependencies:
     "@argos-ci/browser": "npm:6.1.0"
-    "@argos-ci/core": "npm:6.1.0"
+    "@argos-ci/core": "npm:6.1.1"
     "@argos-ci/util": "npm:4.0.0"
     chalk: "npm:^5.6.2"
     debug: "npm:^4.4.3"
-  checksum: 10c0/7687306587aacd8654518d1f942816e34d405be9d07aab48fa86a4209dfd3c245f67bdef99436ccc58e18ac379bc5059f2fcab9624d3de87fc9e4c81073c13e0
+  checksum: 10c0/22bf77b4fa7e88f185955583c09fd81036f72850e003857091f0bd4aebe86988750ca19e2528f0fff82b2b59debdcd0f7121767aa232d31b1eb3f9aab579d32c
   languageName: node
   linkType: hard
 
 "@argos-ci/storybook@npm:^6.0.6":
-  version: 6.0.6
-  resolution: "@argos-ci/storybook@npm:6.0.6"
+  version: 6.0.7
+  resolution: "@argos-ci/storybook@npm:6.0.7"
   dependencies:
-    "@argos-ci/core": "npm:6.1.0"
-    "@argos-ci/playwright": "npm:7.0.5"
+    "@argos-ci/core": "npm:6.1.1"
+    "@argos-ci/playwright": "npm:7.0.6"
     "@argos-ci/util": "npm:4.0.0"
-  checksum: 10c0/37909b5323dc81a5c167e761f31912ad48cbb513732d71189b19c941e02360ecdf08144300a9b89900b93ef379966da032f79a2747ae66ac801d92804eec016c
+  checksum: 10c0/b820d3a5d0a8dcb7e28c890c4ee68f29dbd83079a300572c5a5cd5b7e720143649b311ad7776087e3a02065978635c8c5185ec8c41a8cabf9e304a5071e3df94
   languageName: node
   linkType: hard
 
